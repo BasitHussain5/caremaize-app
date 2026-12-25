@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CareMaize — Trustworthy Agritech Advisory</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f7f4; color: #1a1a1a; }
+  .wrap { max-width: 460px; margin: 0 auto; background: #fff; min-height: 100vh;
+          border-left: 1px solid #ddd; border-right: 1px solid #ddd; }
+  header { background: #1b5e20; color: #fff; padding: 16px 18px; }
+  header h1 { margin: 0; font-size: 20px; }
+  header p { margin: 2px 0 0; font-size: 12px; opacity: .85; }
+  main { padding: 14px; }
+  .upload { border: 2px dashed #bbb; border-radius: 14px; padding: 18px;
+            text-align: center; color: #666; cursor: pointer; }
+  .upload b { color: #1a1a1a; display: block; }
+  .upload img { max-width: 100%; border-radius: 10px; margin-top: 10px; }
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  input[type=text], select { flex: 1; padding: 10px; border-radius: 10px;
+    border: 1px solid #ccc; font-size: 13px; min-width: 0; }
+  button { background: #1b5e20; color: #fff; border: none; border-radius: 10px;
+           padding: 10px 16px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  .card { margin-top: 14px; border: 1px solid #ddd; border-radius: 14px; padding: 12px; }
+  .diag-head { display: flex; justify-content: space-between; align-items: center; }
+  .conf { font-size: 20px; font-weight: 700; color: #1b5e20; text-align: right; }
+  .muted { font-size: 12px; color: #777; }
+  .bar { height: 8px; background: #eee; border-radius: 4px; margin-top: 8px; }
+  .bar div { height: 8px; background: #43a047; border-radius: 4px; }
+  h2 { font-size: 14px; margin: 16px 0 0; }
+  .claim { margin-top: 8px; border-radius: 8px; padding: 10px; background: #fafafa; }
+  .claim.supported { border-left: 4px solid #43a047; }
+  .claim.review { border-left: 4px solid #fb8c00; }
+  .claim.gate { border-left: 4px solid #e53935; }
+  .badge { color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 8px; }
+  .badge.supported { background: #43a047; } .badge.review { background: #fb8c00; }
+  .badge.gate { background: #e53935; }
+  .claim p { font-size: 13px; margin: 5px 0; }
+  .src { font-size: 11px; color: #777; } .src a { color: #1b5e20; }
+  .banner { margin-top: 10px; font-size: 12px; background: #fff8e1;
+            border: 1px solid #ffe082; border-radius: 8px; padding: 8px 10px; }
+  .chat { margin-top: 16px; border-top: 1px solid #ddd; padding-top: 10px; }
+  .msg { margin-top: 8px; font-size: 13px; padding: 9px 11px; border-radius: 12px; }
+  .msg.user { background: #e8f5e9; margin-left: 40px; }
+  .msg.bot { background: #f1f1f1; margin-right: 40px; }
+  .chat input { border-radius: 20px; } .chat button { border-radius: 20px; }
+  img.gradcam { max-width: 100%; border-radius: 10px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🌽 CareMaize</h1>
+    <p>Evidence-verified maize diagnosis · Tanzania</p>
+  </header>
+  <main>
+    <div class="upload" id="uploadBox">
+      <div style="font-size:34px">📷</div>
+      <b>Upload maize leaf photo</b>
+      <span class="muted">Healthy · MLN · MSV detection</span>
+      <input type="file" id="photo" accept="image/*" hidden>
+      <div id="preview"></div>
+    </div>
+
+    <div class="row">
+      <select id="diagnosis" title="Diagnosis (from photo, or select manually)">
+        <option value="">Diagnosis: from photo / unknown</option>
+        <option value="healthy">Healthy</option>
+        <option value="MLN">MLN</option>
+        <option value="MSV">MSV</option>
+      </select>
+      <input type="text" id="geography" value="Tanzania" title="Country">
+    </div>
+    <div class="row">
+      <input type="text" id="question"
+             placeholder="Yellow streaks on leaves, Morogoro">
+      <button id="askBtn">Ask</button>
+    </div>
+
+    <div id="modeBanner"></div>
+    <div id="diagnosisCard"></div>
+    <div id="claims"></div>
+
+    <div class="chat">
+      <div class="muted">💬 Verified chat — every answer checked before it reaches you</div>
+      <div id="chatLog"></div>
+      <div class="row">
+        <input type="text" id="chatInput" placeholder="Ask about your maize…">
+        <button id="chatBtn">Send</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let currentDiagnosis = "";
+
+$("uploadBox").onclick = () => $("photo").click();
+$("photo").onchange = async () => {
+  const file = $("photo").files[0];
+  if (!file) return;
+  $("preview").innerHTML = `<img src="${URL.createObjectURL(file)}" alt="leaf">`;
+  $("diagnosisCard").innerHTML = `<div class="card muted">Diagnosing…</div>`;
+  const form = new FormData(); form.append("file", file);
+  try {
+    const r = await fetch("/diagnose", {method: "POST", body: form});
+    renderDiagnosis(await r.json());
+  } catch (e) { renderDiagnosis({status: "unavailable", reason: String(e)}); }
+};
+
+function renderDiagnosis(d) {
+  if (d.status === "unavailable" || d.status === "invalid_image") {
+    $("diagnosisCard").innerHTML = `<div class="card">
+      <b>Diagnosis unavailable</b><p class="muted">${d.reason || ""}</p>
+      <p class="muted">Select a diagnosis manually above to ask a question.</p></div>`;
+    return;
+  }
+  currentDiagnosis = d.abstain ? "" : (d.label || "");
+  if (currentDiagnosis) $("diagnosis").value = currentDiagnosis;
+  const pct = d.confidence != null ? (d.confidence * 100).toFixed(1) + "%" : "—";
+  $("diagnosisCard").innerHTML = `<div class="card">
+    <div class="diag-head">
+      <div><b>Diagnosis: ${d.label || "uncertain"}</b>
+        <div class="muted">${d.display_name || ""}${d.abstain ? " · abstained: " + (d.abstain_reason || "") : ""}</div></div>
+      <div><div class="conf">${pct}</div><div class="muted">confidence</div></div>
+    </div>
+    <div class="bar"><div style="width:${d.confidence ? d.confidence * 100 : 0}%"></div></div>
+    <div class="muted" style="margin-top:8px">${d.gradcam_note || "Grad-CAM unavailable in hosted demo."}</div>
+    ${d.gradcam_png_base64 ? `<img class="gradcam" src="data:image/png;base64,${d.gradcam_png_base64}" alt="Grad-CAM">` : ""}
+  </div>`;
+}
+
+function claimCard(c) {
+  const cls = c.verdict === "SUPPORTED" ? "supported" : "review";
+  const badge = c.verdict === "SUPPORTED" ? "SUPPORTED" : "NEEDS EXPERT REVIEW";
+  const cites = (c.citations || []).map(x =>
+    `Source: ${x.passage_id}${x.publisher ? " · " + x.publisher : ""}` +
+    (x.url ? ` · <a href="${x.url}" target="_blank" rel="noopener">link</a>` : "")
+  ).join("<br>");
+  return `<div class="claim ${cls}"><span class="badge ${cls}">${badge}</span>
+    <p>${c.text}</p>${cites ? `<div class="src">${cites}</div>` : ""}</div>`;
+}
+
+function renderClaims(payload) {
+  $("modeBanner").innerHTML = payload.generation_mode === "extractive"
+    ? `<div class="banner">⚠️ Local LLM unavailable — extractive mode:
+       claims are taken directly from cited sources, no LLM generation.</div>` : "";
+  let html = `<h2>Verified recommendations</h2>`;
+  html += (payload.claims || []).map(claimCard).join("");
+  if (payload.chemical_gate_active) {
+    html += `<div class="claim gate"><span class="badge gate">CHEMICAL GATE</span>
+      <p>${payload.chemical_gate_note}</p></div>`;
+  }
+  if (payload.withheld_claim_count) {
+    html += `<p class="muted">${payload.withheld_claim_count} unverified claim(s) withheld by the verifier.</p>`;
+  }
+  (payload.clarification_questions || []).forEach(q =>
+    html += `<div class="claim review"><span class="badge review">CLARIFY</span><p>${q}</p></div>`);
+  if (!payload.claims?.length && !payload.clarification_questions?.length) {
+    html += `<p class="muted">No verified recommendation could be produced — escalate to an expert.</p>`;
+  }
+  $("claims").innerHTML = html;
+}
+
+$("askBtn").onclick = async () => {
+  const q = $("question").value.trim();
+  if (!q) return;
+  $("askBtn").disabled = true;
+  try {
+    const r = await fetch("/ask", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({question: q,
+        diagnosis_label: $("diagnosis").value || currentDiagnosis || null,
+        geography: $("geography").value || null})});
+    renderClaims(await r.json());
+  } finally { $("askBtn").disabled = false; }
+};
+
+$("chatBtn").onclick = async () => {
+  const msg = $("chatInput").value.trim();
+  if (!msg) return;
+  $("chatInput").value = "";
+  $("chatLog").innerHTML += `<div class="msg user">${msg}</div>`;
+  $("chatBtn").disabled = true;
+  try {
+    const r = await fetch("/chat", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message: msg,
+        diagnosis_label: $("diagnosis").value || currentDiagnosis || null,
+        geography: $("geography").value || null})});
+    const d = await r.json();
+    $("chatLog").innerHTML += `<div class="msg bot">${d.answer}
+      <div class="muted">✓ verifier-checked${d.withheld_claim_count ? ` · ${d.withheld_claim_count} claim(s) withheld` : ""}${d.generation_mode === "extractive" ? " · extractive mode" : ""}</div></div>`;
+    renderClaims(d);
+  } finally { $("chatBtn").disabled = false; }
+};
+$("chatInput").addEventListener("keydown", e => { if (e.key === "Enter") $("chatBtn").click(); });
+$("question").addEventListener("keydown", e => { if (e.key === "Enter") $("askBtn").click(); });
+</script>
+</body>
+</html>
